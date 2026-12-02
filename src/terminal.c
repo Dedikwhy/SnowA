@@ -4,26 +4,29 @@
 #include "fs.h"
 
 #define MAX_ARGS 8
+#define WRITE_BUF_SIZE 1024
 
 char cmd[64];
 static int should_exit = 0;
 char current_path[64] = "/";
+static uint16_t current_cluster = ROOT_CLUSTER;
 
 static void cmd_help(int argc, char **argv) {
     (void)argc; (void)argv;
-    print("Commands: \n");
-    print("help\n");
-    print("clear\n");
-    print("version\n");
-    print("echo <text>\n");
-    print("ls\n");
-    print("touch <file-name>\n");
-    print("read <file-name>\n");
-    print("write <file-name> <file-info>\n");
-    print("rm <file-name>\n");
-    print("mkdir <dir-name\n");
-    print("cd <>\n");
-    print("exit\n");
+    print("\nCommands: \n");
+    print("\nhelp\n");
+    print("\nclear\n");
+    print("\nversion\n");
+    print("\necho <text>\n");
+    print("\nls\n");
+    print("\ntouch <file-name>\n");
+    print("\nread <file-name>\n");
+    print("\nwrite <file-name> <file-info>\n");
+    print("\nrm <file-name>\n");
+    print("\nmkdir <dir-name>\n");
+    print("\ncd <dir-name>\n");
+    print("\npwd\n");
+    print("\nexit\n\n");
 }
 
 static void cmd_clear(int argc, char **argv) {
@@ -34,10 +37,7 @@ static void cmd_clear(int argc, char **argv) {
 
 static void cmd_version(int argc, char **argv) {
     (void)argc; (void)argv;
-    print("This version of DedOS = 0.2 here! :3\n");
-    print("New: RAM File System\n");
-    print("Echo\n");
-    print("Parser.\n");
+    print("OS SnowA v0.1\n");
 }
 
 static void cmd_exit(int argc, char **argv) {
@@ -57,9 +57,10 @@ static void cmd_echo(int argc, char **argv) {
     }
     print("\n");
 }
+
 static void cmd_ls(int argc, char **argv) {
     (void)argc; (void)argv;
-    fs_list();
+    fs_list(current_cluster);
 }
 
 static void cmd_touch(int argc, char **argv) {
@@ -67,7 +68,7 @@ static void cmd_touch(int argc, char **argv) {
         print("Usage: touch <filename>\n");
         return;
     }
-    int res = fs_create(argv[1]);
+    int res = fs_create(current_cluster, argv[1]);
     if (res == 0) print("File created: %s\n", argv[1]);
     else if (res == -1) print("File already exists!\n");
     else print("Disk full!\n");
@@ -75,12 +76,13 @@ static void cmd_touch(int argc, char **argv) {
 
 static void cmd_read(int argc, char **argv) {
     if (argc < 2) {
-        print("Usage: cat <filename>\n");
+        print("Usage: read <filename>\n");
         return;
     }
-    file_t *file = fs_get(argv[1]);
-    if (file) {
-        print("%s\n", file->data);
+    char buf[WRITE_BUF_SIZE];
+    int n = fs_read(current_cluster, argv[1], buf, sizeof(buf));
+    if (n >= 0) {
+        print("%s\n", buf);
     } else {
         print("File not found: %s\n", argv[1]);
     }
@@ -91,59 +93,67 @@ static void cmd_write(int argc, char **argv) {
         print("Usage: write <filename> <text>\n");
         return;
     }
-    
-    char buffer[MAX_FILE_SIZE];
+
+    char buffer[WRITE_BUF_SIZE];
     int pos = 0;
     for (int i = 2; i < argc; i++) {
         int j = 0;
-        while (argv[i][j] != '\0' && pos < MAX_FILE_SIZE - 2) {
+        while (argv[i][j] != '\0' && pos < WRITE_BUF_SIZE - 2) {
             buffer[pos++] = argv[i][j++];
         }
-        if (i + 1 < argc && pos < MAX_FILE_SIZE - 2) {
+        if (i + 1 < argc && pos < WRITE_BUF_SIZE - 2) {
             buffer[pos++] = ' ';
         }
     }
     buffer[pos] = '\0';
 
-    int res = fs_write(argv[1], buffer, pos);
+    int res = fs_write(current_cluster, argv[1], buffer, (uint32_t)pos);
     if (res >= 0) {
         print("Wrote %d bytes to %s\n", res, argv[1]);
     } else {
         print("File not found: %s\n", argv[1]);
     }
 }
+
 static void cmd_rm(int argc, char **argv) {
     if (argc < 2) {
         print("Usage: rm <filename>\n");
         return;
     }
 
-    int res = fs_remove(argv[1]);
+    int res = fs_remove(current_cluster, argv[1]);
     if (res >= 0) {
         print("Deleted file: %s\n", argv[1]);
     } else {
         print("File not found: %s\n", argv[1]);
     }
 }
+
 static void cmd_mkdir(int argc, char **argv) {
     if (argc < 2) {
         print("Usage: mkdir <dirname>\n");
         return;
     }
 
-    if (fs_mkdir(argv[1], current_path) == 0) {
+    if (fs_mkdir(current_cluster, argv[1]) == 0) {
         print("Directory created: %s\n", argv[1]);
     } else {
         print("Could not create directory\n");
     }
 }
+
 static void cmd_cd(int argc, char **argv) {
     if (argc < 2) {
         print("Current directory: %s\n", current_path);
         return;
     }
 
-    if (fs_cd(argv[1], current_path) != 0) {
+    uint16_t prev = current_cluster;
+    current_cluster = fs_cd(current_cluster, argv[1], current_path, sizeof(current_path));
+
+    if (current_cluster == prev &&
+        strcmp(argv[1], ".") != 0 &&
+        !(strcmp(argv[1], "..") == 0 && strcmp(current_path, "/") == 0)) {
         print("No such directory: %s\n", argv[1]);
     }
 }
@@ -198,7 +208,7 @@ void terminal() {
     {
         char *argv[MAX_ARGS];
 
-        print("user> ");
+        print("SnowA> ");
         scan(cmd, 64);
 
         int argc = tokenize(cmd, argv, MAX_ARGS);

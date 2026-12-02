@@ -1,6 +1,8 @@
 #ifndef VGA_H
 #define VGA_H
 
+#include <stdint.h>
+
 #define VGA_COLOR(fg, bg) ((bg) << 4 | (fg))
 
 enum vga_color {
@@ -29,5 +31,8 @@ void setcolor(unsigned char color);
 void putchar(char c);
 void write(const char* data);
 void print(const char* format, ...);
+void vga_draw_pixels(uint32_t dst_x, uint32_t dst_y,
+                     uint32_t w, uint32_t h,
+                     const uint32_t *pixels);
 
 #endif

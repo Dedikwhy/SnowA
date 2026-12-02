@@ -47,7 +47,7 @@ static void put_pixel(uint32_t x, uint32_t y, uint32_t color) {
 
 static void draw_glyph(int col, int row, char c, uint32_t fg, uint32_t bg) {
     unsigned char uc = (unsigned char)c;
-    const char *glyph = (uc < 128) ? font8x8_basic[uc] : font8x8_basic[(unsigned char)'?'];
+    const char *glyph = font8x8_basic[uc];
     uint32_t base_x = (uint32_t)col * CHAR_W;
     uint32_t base_y = (uint32_t)row * CHAR_H;
 
@@ -226,4 +226,35 @@ void print(const char* format, ...) {
 
 void disable_cursor(void) {
 
+}
+void vga_draw_pixels(uint32_t dst_x, uint32_t dst_y,
+                     uint32_t w, uint32_t h,
+                     const uint32_t *pixels) {
+    vbe_ensure_init();
+    const vbe_info_t *info = vbe_get_info();
+    if (!info || !info->fb || !pixels) return;
+
+    uint8_t *fb8 = (uint8_t *)info->fb;
+
+    for (uint32_t py = 0; py < h; py++) {
+        uint32_t y = dst_y + py;
+        if (y >= info->height) break;
+
+        uint32_t *row = (uint32_t *)(fb8 + y * info->pitch);
+        const uint32_t *src_row = pixels + py * w;
+
+        for (uint32_t px = 0; px < w; px++) {
+            uint32_t x = dst_x + px;
+            if (x >= info->width) break;
+
+            uint32_t argb = src_row[px];
+            uint8_t alpha = (argb >> 24) & 0xFFu;
+
+            // Если старший байт 0, считаем пиксель прозрачным;
+            // если 0xFF — пишем напрямую (удобно и для 0x00RRGGBB, если задавать alpha=0xFF при конвертации)
+            if (alpha != 0) {
+                row[x] = argb & 0x00FFFFFFu;
+            }
+        }
+    }
 }
